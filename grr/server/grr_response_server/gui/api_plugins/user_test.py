@@ -514,6 +514,40 @@ class ApiCreateClientApprovalHandlerTest(
     self.assertIn("Running tests", message)  # Request reason.
     self.assertIn(self.client_id, message)
 
+  def testApprovalEmailSubjectStripsClientReportedCrlf(self):
+    """A malicious client-reported fqdn must not break the email Subject.
+
+    knowledge_base.fqdn is reported by the client itself (a compromised
+    endpoint can set it to any string) and feeds into the approval email
+    Subject via GetSubjectTitleForClientApproval. Python's own email
+    module rejects a header value that looks like it contains an
+    embedded header (email.errors.HeaderParseError) rather than silently
+    emit a forged header - which previously propagated uncaught out of
+    this handler, denying the approval workflow for that client.
+    """
+    evil_client_id = self.SetupClient(
+        1,
+        fqdn="PWNED-HOST\r\nBcc: attacker@evil.example\r\nX-Injected: yes",
+    )
+    args = api_user_pb2.ApiCreateClientApprovalArgs(
+        client_id=evil_client_id
+    )
+    args.approval.reason = "Running tests"
+    args.approval.notified_users.append("approver")
+
+    # Exercise the real SMTPEmailAlerter (not a mock) so the actual MIME
+    # build + serialization runs - mocking only the network socket class,
+    # which sits after message serialization, so it cannot hide a
+    # HeaderParseError from the real code under test.
+    with (
+        mock.patch.object(
+            email_alerts, "EMAIL_ALERTER", email_alerts.SMTPEmailAlerter()
+        ),
+        mock.patch("smtplib.SMTP"),
+    ):
+      # Must not raise.
+      self.handler.Handle(args, self.context)
+
   def testDefaultExpiration(self):
     """Tests that when no expiration is specified the default is used."""
     with (
