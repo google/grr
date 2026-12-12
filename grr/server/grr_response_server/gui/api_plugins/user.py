@@ -297,13 +297,29 @@ def GetSubjectTitleForHuntApproval(
   return f"hunt {approval.subject.hunt_id}"
 
 
+def _SanitizeForEmailHeader(value: str) -> str:
+  """Strips CR/LF so client-reported text cannot break an email header.
+
+  This string is client-controlled (e.g. knowledge_base.fqdn, which a
+  compromised endpoint can set to any byte string) and ends up, via
+  GetSubjectTitleForClientApproval, in an email Subject header. Python's
+  own email module refuses to serialize a header value that looks like it
+  contains an embedded header (email.errors.HeaderParseError), which
+  correctly blocks a forged-header attack but is not caught anywhere in
+  this call chain - an attacker could otherwise deny the client-approval
+  workflow for the client it controls. Stripping CR/LF here removes the
+  trigger at the source, independent of whatever renders this string next.
+  """
+  return value.replace("\r", "").replace("\n", "")
+
+
 def GetSubjectTitleForClientApproval(
     approval: api_user_pb2.ApiClientApproval,
 ) -> str:
   """Returns a human-readable title for a client approval."""
   return (
       f"GRR client {approval.subject.client_id} "
-      f"({approval.subject.knowledge_base.fqdn})"
+      f"({_SanitizeForEmailHeader(approval.subject.knowledge_base.fqdn)})"
   )
 
 

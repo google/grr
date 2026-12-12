@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from email import encoders
+from email.errors import MessageError
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -189,6 +190,18 @@ class SMTPEmailAlerter(EmailAlerterBase):
 
       s.sendmail(from_addr, to_addrs + cc_addrs, msg.as_string())
       s.quit()
+    except MessageError as e:
+      # A header value (e.g. a client-reported field embedded by a caller)
+      # contained characters the email module refuses to serialize - most
+      # commonly an embedded CR/LF, which Python's own header folding
+      # correctly rejects rather than emit a forged/extra header. Degrade
+      # to a logged failure instead of propagating this as an unhandled
+      # exception out of whatever API call triggered the notification.
+      logging.error("Could not build email message (subject=%r): %s",
+                     subject, e)
+      raise EmailNotSentError(
+          f"Could not build email message: {e}"
+      ) from e
     except (socket.error, smtplib.SMTPException) as e:
       smtp_server = config.CONFIG["Worker.smtp_server"]
       raise EmailNotSentError(
