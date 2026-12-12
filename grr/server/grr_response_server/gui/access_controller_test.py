@@ -372,6 +372,33 @@ class ApprovalCheckerTest(test_lib.GRRBaseTest):
     )
     self.checker._CheckHasAdminApprovers(approval)
 
+  def testCheckHasAdminApprovers_RequestorSelfGrantNotCounted(self):
+    # The requestor is always a grantor (every approval is auto-granted by
+    # its own requestor at creation time). If the requestor happens to be an
+    # admin, their own self-grant must not satisfy the admin-approver
+    # requirement by itself - a second, independent admin is required.
+    def _CheckIfHasAdminAccess(username: str) -> None:
+      if username != "requestor":
+        raise access_control.UnauthorizedAccess("not an admin")
+
+    self.admin_access_checker.CheckIfHasAdminAccess.side_effect = (
+        _CheckIfHasAdminAccess
+    )
+
+    approval = _CreateApprovalRequest(
+        objects_pb2.ApprovalRequest.ApprovalType.APPROVAL_TYPE_CLIENT,
+        subject_id="1234",
+        grants=[
+            objects_pb2.ApprovalGrant(grantor_username="requestor"),
+            objects_pb2.ApprovalGrant(grantor_username="non_admin_grantor"),
+        ],
+    )
+    with self.assertRaisesRegex(
+        access_control.UnauthorizedAccess,
+        "Need at least 1 admin approver for access",
+    ):
+      self.checker._CheckHasAdminApprovers(approval)
+
   def testCheckHasAdminApprovers_NotAdminApprovers(self):
     self.admin_access_checker.CheckIfHasAdminAccess.side_effect = (
         access_control.UnauthorizedAccess("not an admin")
