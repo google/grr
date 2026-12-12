@@ -262,7 +262,18 @@ class ApprovalChecker:
       approval_request: objects_pb2.ApprovalRequest,
   ) -> None:
     """Checks that there is at least one admin approver for the given request."""
-    grantors = set(g.grantor_username for g in approval_request.grants)
+    # Exclude the requestor: every approval is auto-granted by its own
+    # requestor at creation time (see CreateApprovalRequest), so without this
+    # exclusion an admin requestor's own self-grant alone would satisfy "at
+    # least 1 admin approver", bypassing the intent that a second, independent
+    # admin reviews the request. Mirrors the equivalent exclusion already used
+    # in authorization/client_approval_auth.py:CheckApproversForLabel
+    # (`approver != requester`).
+    grantors = set(
+        g.grantor_username
+        for g in approval_request.grants
+        if g.grantor_username != approval_request.requestor_username
+    )
     for g in grantors:
       try:
         self._admin_access_checker.CheckIfHasAdminAccess(g)
