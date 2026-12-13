@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Sequence
 import hashlib
 import os
 import random
+import struct
 import tarfile
 from unittest import mock
 import zipfile
@@ -403,6 +404,12 @@ class FlowArchiveGeneratorTest(test_lib.GRRBaseTest):
 
     vfs_test_lib.CreateFile(self.path1, self.path1_content)
     vfs_test_lib.CreateFile(self.path2, self.path2_content)
+    path_info = data_store.REL_DB.ReadPathInfo(
+        self.client_id, self.path1.path_type, self.path1.components
+    )
+    path_info.ClearField("timestamp")
+    path_info.stat_entry.st_mtime = 1609459201  # 2021-01-01 00:00:01 UTC.
+    data_store.REL_DB.WritePathInfos(self.client_id, [path_info])
 
   def testCreatesZipContainingTwoMappedFilesAndManifest(self):
     generator = archive_generator.FlowArchiveGenerator(
@@ -420,6 +427,11 @@ class FlowArchiveGeneratorTest(test_lib.GRRBaseTest):
     # Expecting in the archive: 2 files and a manifest.
     self.assertLen(names, 3)
 
+    member = zip_fd.getinfo(os.path.join(generator.prefix, "foo", "file"))
+    self.assertEqual(member.date_time, (2021, 1, 1, 0, 0, 0))
+    self.assertEqual(
+        struct.unpack("<HHBi", member.extra), (0x5455, 5, 1, 1609459201)
+    )
     contents = zip_fd.read(os.path.join(generator.prefix, "foo", "file"))
     self.assertEqual(contents, b"hello1")
 
@@ -453,6 +465,10 @@ class FlowArchiveGeneratorTest(test_lib.GRRBaseTest):
     with tarfile.open(fd_path, encoding="utf-8") as tar_fd:
       self.assertLen(tar_fd.getnames(), 3)
 
+      self.assertEqual(
+          tar_fd.getmember(os.path.join(generator.prefix, "foo", "file")).mtime,
+          1609459201,
+      )
       file_1_fd = tar_fd.extractfile(
           os.path.join(generator.prefix, "foo", "file")
       )
