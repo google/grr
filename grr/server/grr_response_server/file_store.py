@@ -451,6 +451,7 @@ class StreamedFileChunk:
       total_chunks: int,
       offset: int,
       total_size: int,
+      mtime: Optional[int] = None,
   ) -> None:
     """Initializes StreamedFileChunk object.
 
@@ -462,11 +463,13 @@ class StreamedFileChunk:
       total_chunks: Total number of chunks corresponding to a given file.
       offset: Offset of this chunk in bytes from the beginning of the file.
       total_size: Total size of the file in bytes.
+      mtime: Last modification time of this file version, in Unix seconds.
     """
     self.client_path = client_path
     self.data = data
     self.offset = offset
     self.total_size = total_size
+    self.mtime = mtime
     self.chunk_index = chunk_index
     self.total_chunks = total_chunks
 
@@ -508,8 +511,11 @@ def StreamFilesChunks(
       path_infos_by_cp[k] = v
 
   hash_ids_by_cp = {}
+  mtimes_by_cp = {}
   for cp, pi in path_infos_by_cp.items():
     if pi:
+      if pi.stat_entry.HasField("st_mtime"):
+        mtimes_by_cp[cp] = pi.stat_entry.st_mtime
       hash_ids_by_cp[cp] = rdf_objects.SHA256HashID.FromSerializedBytes(
           pi.hash_entry.sha256
       )
@@ -553,4 +559,7 @@ def StreamFilesChunks(
       if blob_data is None:
         raise BlobNotFoundError(blob_id)
 
-      yield StreamedFileChunk(cp, blob_data, i, num_blobs, offset, total_size)
+      yield StreamedFileChunk(
+          cp, blob_data, i, num_blobs, offset, total_size,
+          mtime=mtimes_by_cp.get(cp),
+      )

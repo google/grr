@@ -229,7 +229,9 @@ class CollectionArchiveGenerator:
       # when output_writer is StreamingTarWriter.
       st = os.stat_result((0o644, 0, 0, 0, 0, 0, chunk.total_size, 0, 0, 0))
       target_path = _ClientPathToString(chunk.client_path, prefix=self.prefix)
-      yield self.archive_generator.WriteFileHeader(target_path, st=st)
+      yield self.archive_generator.WriteFileHeader(
+          target_path, st=st, mtime=chunk.mtime
+      )
 
     yield self.archive_generator.WriteFileChunk(chunk.data)
 
@@ -312,7 +314,9 @@ class FlowArchiveGenerator:
       archive_path = archive_paths_by_id[chunk.client_path.path_id]
       target_path = os.path.join(self.prefix, archive_path)
 
-      yield self.archive_generator.WriteFileHeader(target_path, st=st)
+      yield self.archive_generator.WriteFileHeader(
+          target_path, st=st, mtime=chunk.mtime
+      )
 
     yield self.archive_generator.WriteFileChunk(chunk.data)
 

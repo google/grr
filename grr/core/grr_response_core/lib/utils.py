@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """This file contains various utility classes used by GRR."""
 
+import calendar
 from collections.abc import Iterable
 import errno
 import functools
@@ -752,11 +753,13 @@ class StreamingZipGenerator(object):
       self._zipopen.__exit__(None, None, None)
       self._zipopen = None
 
-  # TODO(hanuszczak): Because we have to use `ZipFile::open`, there is no way to
-  # specify per-file compression and write custom stat entry (but it should be
-  # relevant only for dates). Once we remove this class and switch back to the
-  # native implementation, it should be possible to fill this information again.
-  def WriteFileHeader(self, arcname=None, compress_type=None, st=None):
+  # ZIP's DOS date and time fields have two-second precision.
+  _MIN_MTIME = calendar.timegm((1980, 1, 1, 0, 0, 0))
+  _MAX_MTIME = calendar.timegm((2107, 12, 31, 23, 59, 58))
+
+  def WriteFileHeader(
+      self, arcname=None, compress_type=None, st=None, mtime=None
+  ):
     """Starts a new archive member.
 
     Args:
@@ -764,6 +767,7 @@ class StreamingZipGenerator(object):
       compress_type: Unused.
       st: Stat of the member, if known. Only its size is used, to keep members
         that are small enough in the classic (non-ZIP64) format.
+      mtime: Source modification time in Unix seconds, if available.
 
     Returns:
       Archive bytes produced by starting the member (its local file header).
@@ -778,6 +782,13 @@ class StreamingZipGenerator(object):
 
     zinfo = zipfile.ZipInfo(arcname)  # pyrefly: ignore[bad-argument-type]
     zinfo.compress_type = self._compression
+    if mtime is not None:
+      timestamp = max(self._MIN_MTIME, min(mtime, self._MAX_MTIME))
+      zinfo.date_time = time.gmtime(timestamp)[:6]
+      # Store the exact UTC second as well, so extraction does not depend on
+      # the reader's time zone. Info-ZIP's UT field uses signed 32-bit seconds.
+      if -(1 << 31) <= mtime < (1 << 31):
+        zinfo.extra = struct.pack("<HHBi", 0x5455, 5, 1, mtime)
     if st is not None:
       # `ZipFile` uses ZIP64 if the expected size requires it.
       zinfo.file_size = st.st_size
@@ -878,7 +889,7 @@ class StreamingTarGenerator(object):
 
     return value
 
-  def WriteFileHeader(self, arcname=None, st=None):
+  def WriteFileHeader(self, arcname=None, st=None, mtime=None):
     """Writes file header."""
     precondition.AssertType(arcname, str)
 
@@ -892,7 +903,9 @@ class StreamingTarGenerator(object):
     self.cur_info.name = arcname  # pyrefly: ignore[bad-assignment]
     self.cur_info.size = st.st_size
     self.cur_info.mode = st.st_mode
-    self.cur_info.mtime = st.st_mtime or time.time()
+    self.cur_info.mtime = (
+        mtime if mtime is not None else st.st_mtime or time.time()
+    )
 
     self._stream_gzip.write(self.cur_info.tobuf(encoding="utf-8"))
 
