@@ -1420,7 +1420,7 @@ class ProtoRDFValue(ProtoType):
       self._GetPrimitiveEncoder()
 
     else:
-      type_info.TypeValueError("An rdf_type must be specified.")
+      raise type_info.TypeValueError("An rdf_type must be specified.")
 
   def LateBind(self, target=None):
     """Bind the field descriptor to the owner once the target is defined."""
